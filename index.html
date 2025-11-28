@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>METRO COMPLEX 3.0 - DIRECTOR</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&family=Roboto+Mono:wght@400;700&display=swap');
+
+        :root {
+            --neon-blue: #00f3ff;
+            --neon-purple: #bc13fe;
+            --bg-dark: #050508;
+            --glass: rgba(10, 15, 25, 0.95);
+            --border: rgba(255,255,255,0.2);
+            --risk-high: #ff3333;
+            --success: #00ff88;
+        }
+
+        body { margin: 0; padding: 0; font-family: 'Rajdhani', sans-serif; background: var(--bg-dark); color: white; overflow: hidden; user-select: none; }
+        
+        /* CARTE */
+        #map { height: 100vh; width: 100vw; z-index: 1; }
+
+        /* UI GENERALE (Overlay) */
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; 
+            pointer-events: none; /* Laisse passer les clics vers la map */
+            z-index: 1000;
+            display: flex; flex-direction: column; justify-content: space-between;
+        }
+
+        /* TOP BAR */
+        .top-bar {
+            background: linear-gradient(180deg, rgba(0,0,0,0.9) 0%, transparent 100%);
+            padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; 
+            pointer-events: auto; /* Cliquable */
+        }
+        .stats { font-family: 'Roboto Mono'; font-size: 18px; display: flex; gap: 20px; }
+        .stat-item { color: var(--neon-blue); }
+
+        /* MENU DOCK (Bas) */
+        .dock {
+            background: linear-gradient(0deg, rgba(0,0,0,1) 0%, transparent 100%);
+            padding: 20px; display: flex; justify-content: center; gap: 15px; 
+            pointer-events: auto; /* Cliquable */
+        }
+        .dock-btn {
+            background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: white;
+            width: 70px; height: 70px; border-radius: 12px; cursor: pointer; transition: 0.2s;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            font-size: 24px; position: relative;
+        }
+        .dock-btn:hover, .dock-btn.active { background: var(--neon-blue); color: black; transform: translateY(-5px); box-shadow: 0 0 15px var(--neon-blue); }
+        .dock-btn span { font-size: 10px; margin-top: 5px; font-weight: bold; text-transform: uppercase; }
+
+        /* FENÊTRES MODALES (Les menus) */
+        .modal {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 800px; max-height: 80vh; 
+            background: var(--glass);
+            border: 1px solid var(--neon-blue); border-radius: 10px;
+            box-shadow: 0 0 50px rgba(0,0,0,0.9); 
+            z-index: 5000; /* TRES HAUT POUR ETRE AU DESSUS DE TOUT */
+            display: none; /* Caché par défaut */
+            flex-direction: column; 
+            pointer-events: auto; /* Cliquable */
+            animation: popIn 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes popIn { from { opacity: 0; transform: translate(-50%, -40%); } to { opacity: 1; transform: translate(-50%, -50%); } }
+
+        .modal-header {
+            padding: 15px 20px; border-bottom: 1px solid var(--border);
+            display: flex; justify-content: space-between; align-items: center;
+            background: rgba(0, 243, 255, 0.1);
+        }
+        .modal-title { font-size: 22px; font-weight: bold; color: var(--neon-blue); letter-spacing: 2px; text-transform: uppercase; }
+        .close-btn { 
+            background: transparent; border: 1px solid var(--risk-high); color: var(--risk-high); 
+            width: 30px; height: 30px; border-radius: 5px; cursor: pointer; font-weight: bold;
+        }
+        .close-btn:hover { background: var(--risk-high); color: white; }
+
+        .modal-body { padding: 20px; overflow-y: auto; color: #ddd; display: flex; flex-wrap: wrap; gap: 20px; }
+
+        /* CARDS DANS LES MENUS */
+        .card { flex: 1; min-width: 200px; background: rgba(255,255,255,0.03); border: 1px solid var(--border); padding: 15px; border-radius: 8px; }
+        .card h3 { margin: 0 0 10px 0; color: #888; font-size: 14px; text-transform: uppercase; }
+        .card .val { font-size: 28px; font-family: 'Roboto Mono'; font-weight: bold; }
+
+        /* LISTE DES LIGNES */
+        .line-row { 
+            width: 100%; display: flex; justify-content: space-between; align-items: center; 
+            background: rgba(0,0,0,0.3); padding: 10px; margin-bottom: 5px; border-radius: 4px; border-left: 4px solid gray;
+        }
+        .btn-action { background: var(--neon-blue); border: none; padding: 5px 10px; cursor: pointer; font-weight: bold; border-radius: 4px; margin-left: 5px; }
+        .btn-action:hover { background: white; }
+
+        /* START SCREEN */
+        #start-screen {
+            position: absolute; inset: 0; background: black; z-index: 9999;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+        }
+        .city-btn { 
+            padding: 15px 30px; font-size: 20px; background: transparent; 
+            border: 2px solid var(--neon-blue); color: var(--neon-blue); margin: 10px; cursor: pointer; font-family: 'Rajdhani';
+        }
+        .city-btn:hover { background: var(--neon-blue); color: black; box-shadow: 0 0 30px var(--neon-blue); }
+
+        /* OUTIL CONSTRUCTION */
+        #build-panel {
+            position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%);
+            background: var(--neon-purple); padding: 10px 20px; border-radius: 30px;
+            pointer-events: auto; display: none; box-shadow: 0 0 20px var(--neon-purple); font-weight: bold;
+        }
+        
+    </style>
+</head>
+<body>
+
+    <div id="start-screen">
+        <h1 style="font-size: 60px; color:white; text-shadow: 0 0 30px var(--neon-blue);">METRO COMPLEX <span style="font-size:20px; color:var(--neon-blue)">v3.0</span></h1>
+        <p style="color:#888;">CHOISISSEZ VOTRE MÉTROPOLE</p>
+        <div>
+            <button class="city-btn" onclick="initGame('Paris')">PARIS</button>
+            <button class="city-btn" onclick="initGame('New York')">NEW YORK</button>
+            <button class="city-btn" onclick="initGame('Tokyo')">TOKYO</button>
+        </div>
+    </div>
+
+    <div id="ui-layer" style="display:none;">
+        <div class="top-bar">
+            <div style="font-size: 24px; font-weight: bold;">METRO COMPLEX</div>
+            <div class="stats">
+                <div><i class="fas fa-wallet"></i> <span id="ui-money">3000 M$</span></div>
+                <div><i class="fas fa-users"></i> <span id="ui-pax">0/h</span></div>
+                <div><i class="fas fa-calendar"></i> <span id="ui-day">J-1</span></div>
+            </div>
+        </div>
+
+        <div id="build-panel">
+            <span id="build-msg">Sélectionnez les stations...</span>
+            <button onclick="finishLine()" style="background:white; border:none; padding:5px 10px; font-weight:bold; cursor:pointer; margin-left:10px;">TERMINER</button>
+            <button onclick="cancelLine()" style="background:black; color:white; border:none; padding:5px 10px; cursor:pointer;">ANNULER</button>
+        </div>
+
+        <div class="dock">
+            <div class="dock-btn" onclick="openModal('modal-finance')"><i class="fas fa-chart-line"></i><span>Finance</span></div>
+            <div class="dock-btn" onclick="openModal('modal-network')"><i class="fas fa-subway"></i><span>Réseau</span></div>
+            <div class="dock-btn" onclick="openModal('modal-politics')"><i class="fas fa-landmark"></i><span>Politique</span></div>
+            <div class="dock-btn" id="btn-station" onclick="setTool('station')"><i class="fas fa-map-marker-alt"></i><span>Station</span></div>
+            <div class="dock-btn" id="btn-line" onclick="setTool('line')"><i class="fas fa-bezier-curve"></i><span>Ligne</span></div>
+        </div>
+    </div>
+
+    <div id="modal-finance" class="modal">
+        <div class="modal-header">
+            <div class="modal-title">FINANCES</div>
+            <button class="close-btn" onclick="closeModals()">X</button>
+        </div>
+        <div class="modal-body">
+            <div class="card"><h3>Trésorerie</h3><div class="val" id="fin-money" style="color:var(--neon-blue)">0 $</div></div>
+            <div class="card"><h3>Dette</h3><div class="val" id="fin-debt" style="color:var(--risk-high)">0 $</div></div>
+            <div class="card" style="flex:100%">
+                <h3>Prix du Ticket: <span id="ticket-val">2.50 $</span></h3>
+                <input type="range" min="1" max="10" step="0.1" value="2.5" style="width:100%" oninput="updateTicket(this.value)">
+                <br><br>
+                <button class="btn-action" style="width:100%; padding:15px;" onclick="takeLoan()">EMPRUNTER 500M$ (5% Intérêts)</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-network" class="modal">
+        <div class="modal-header">
+            <div class="modal-title">GESTION DU RÉSEAU</div>
+            <button class="close-btn" onclick="closeModals()">X</button>
+        </div>
+        <div class="modal-body">
+            <div id="lines-list" style="width:100%">
+                <p style="text-align:center; color:#666;">Aucune ligne construite.</p>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-politics" class="modal">
+        <div class="modal-header">
+            <div class="modal-title">POLITIQUE & INCIDENTS</div>
+            <button class="close-btn" onclick="closeModals()">X</button>
+        </div>
+        <div class="modal-body">
+            <div class="card">
+                <h3>Relations Mairie</h3>
+                <div class="val">Neutre</div>
+                <button class="btn-action" style="margin-top:10px; width:100%" onclick="alert('Lobbying effectué !')">LOBBYING (-50M$)</button>
+            </div>
+             <div class="card" style="border-color:var(--risk-high)">
+                <h3>Maintenance Urgente</h3>
+                <p>Réparer tous les incidents techniques du réseau.</p>
+                <button class="btn-action" style="background:var(--risk-high); color:white; width:100%" onclick="repairAll()">RÉPARATION TOTALE (-100M$)</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // CONFIG
+        const G = {
+            money: 3000,
+            debt: 0,
+            day: 1,
+            ticketPrice: 2.50,
+            stations: [],
+            lines: [],
+            tool: null,
+            tempLine: [],
+            paused: false
+        };
+
+        const cities = {
+            'Paris': [48.8566, 2.3522],
+            'New York': [40.7128, -74.0060],
+            'Tokyo': [35.6762, 139.6503]
+        };
+
+        let map;
+
+        // INIT
+        function initGame(city) {
+            document.getElementById('start-screen').style.display = 'none';
+            document.getElementById('ui-layer').style.display = 'flex';
+            
+            map = L.map('map', { zoomControl: false }).setView(cities[city], 13);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(map);
+
+            map.on('click', onMapClick);
+            
+            // Boucles de jeu
+            setInterval(gameLoop, 1000); // Economie
+            setInterval(animLoop, 50);   // Trains
+        }
+
+        // --- GESTION DES FENETRES (FIXÉ) ---
+        function openModal(id) {
+            closeModals(); // Fermer les autres d'abord
+            document.getElementById(id).style.display = 'flex';
+            
+            // Rafraichir les données selon la fenetre
+            if(id === 'modal-finance') updateFinanceUI();
+            if(id === 'modal-network') renderLinesList();
+        }
+
+        function closeModals() {
+            document.querySelectorAll('.modal').forEach(m => m.style.display = 'none');
+        }
+
+        // --- OUTILS ---
+        function setTool(t) {
+            G.tool = t;
+            // Visuel boutons
+            document.querySelectorAll('.dock-btn').forEach(b => b.classList.remove('active'));
+            if(t) document.getElementById('btn-'+t).classList.add('active');
+
+            if(t !== 'line') {
+                G.tempLine = [];
+                document.getElementById('build-panel').style.display = 'none';
+            }
+        }
+
+        function onMapClick(e) {
+            if(G.tool === 'station') {
+                createStation(e.latlng);
+            }
+        }
+
+        function createStation(latlng) {
+            if(G.money < 50) return alert("Pas assez d'argent (50M$)");
+            G.money -= 50;
+            
+            let id = G.stations.length;
+            let mk = L.circleMarker(latlng, {
+                radius: 6, color: 'white', fillColor: '#111', fillOpacity: 1, weight: 2
+            }).addTo(map);
+            
+            mk.on('click', () => {
+                if(G.tool === 'line') addToLine(id);
+            });
+
+            G.stations.push({id, latlng, marker: mk});
+            updateUI();
+        }
+
+        function addToLine(id) {
+            G.tempLine.push(id);
+            let st = G.stations[id];
+            st.marker.setStyle({color: 'var(--neon-purple)', fillColor: 'var(--neon-purple)'});
+            
+            document.getElementById('build-panel').style.display = 'block';
+            document.getElementById('build-msg').innerText = G.tempLine.length + " Stations sélectionnées";
+
+            // Tracer trait temporaire
+            if(G.tempLine.length > 1) {
+                let prev = G.stations[G.tempLine[G.tempLine.length-2]].latlng;
+                L.polyline([prev, st.latlng], {color: '#bc13fe', dashArray: '5,5'}).addTo(map);
+            }
+        }
+
+        function finishLine() {
+            if(G.tempLine.length < 2) return alert("Il faut min 2 stations !");
+            
+            let name = prompt("Nom de la ligne ?", "Ligne "+(G.lines.length+1));
+            if(!name) return;
+
+            let color = '#'+Math.floor(Math.random()*16777215).toString(16);
+            let latlngs = G.tempLine.map(id => G.stations[id].latlng);
+            
+            // Créer la ligne visuelle finale
+            let poly = L.polyline(latlngs, {color: color, weight: 5}).addTo(map);
+
+            G.lines.push({
+                name, color, poly, 
+                stationIds: [...G.tempLine],
+                trains: []
+            });
+
+            // Nettoyage visuel
+            map.eachLayer(l => { if(l.options.dashArray) map.removeLayer(l) });
+            G.stations.forEach(s => s.marker.setStyle({color: 'white', fillColor: '#111'}));
+            
+            setTool(null);
+            openModal('modal-network'); // Ouvrir le menu pour montrer la ligne
+        }
+
+        function cancelLine() {
+            G.tempLine = [];
+            setTool(null);
+            // On devrait nettoyer les traits pointillés ici idéalement, mais pour simplifier on laisse
+            map.eachLayer(l => { if(l.options.dashArray) map.removeLayer(l) });
+            G.stations.forEach(s => s.marker.setStyle({color: 'white', fillColor: '#111'}));
+        }
+
+        // --- GESTION TRAINS & LIGNES ---
+        function renderLinesList() {
+            let div = document.getElementById('lines-list');
+            div.innerHTML = "";
+            if(G.lines.length === 0) { div.innerHTML = "<p>Aucune ligne.</p>"; return; }
+
+            G.lines.forEach((line, idx) => {
+                let row = document.createElement('div');
+                row.className = 'line-row';
+                row.style.borderLeftColor = line.color;
+                row.innerHTML = `
+                    <div><strong>${line.name}</strong> <small>(${line.trains.length} trains)</small></div>
+                    <div>
+                        <button class="btn-action" onclick="buyTrain(${idx})">+ TRAIN (100M$)</button>
+                    </div>
+                `;
+                div.appendChild(row);
+            });
+        }
+
+        function buyTrain(lineIdx) {
+            if(G.money < 100) return alert("Pas assez d'argent !");
+            G.money -= 100;
+            
+            let line = G.lines[lineIdx];
+            // Création train visuel
+            let mk = L.circleMarker(G.stations[line.stationIds[0]].latlng, {
+                radius: 4, color: 'white', fillColor: 'white', fillOpacity: 1
+            }).addTo(map);
+
+            line.trains.push({
+                marker: mk,
+                segment: 0,
+                progress: 0,
+                dir: 1
+            });
+            renderLinesList();
+            updateUI();
+        }
+
+        // --- ANIMATION ---
+        function animLoop() {
+            G.lines.forEach(line => {
+                line.trains.forEach(t => {
+                    t.progress += 0.02 * t.dir; // Vitesse
+
+                    // Changement segment
+                    if(t.progress >= 1) {
+                        t.progress = 0; t.segment++;
+                        if(t.segment >= line.stationIds.length - 1) { t.dir = -1; t.segment = line.stationIds.length - 2; t.progress = 1; }
+                    } else if (t.progress <= 0 && t.dir === -1) {
+                        t.progress = 1; t.segment--;
+                        if(t.segment < 0) { t.dir = 1; t.segment = 0; t.progress = 0; }
+                    }
+
+                    // Calcul position lat/lng
+                    let p1 = G.stations[line.stationIds[t.segment]].latlng;
+                    let p2 = G.stations[line.stationIds[t.segment+1]].latlng;
+                    
+                    let lat = p1.lat + (p2.lat - p1.lat) * t.progress;
+                    let lng = p1.lng + (p2.lng - p1.lng) * t.progress;
+                    
+                    t.marker.setLatLng([lat, lng]);
+                });
+            });
+        }
+
+        // --- ECONOMIE ---
+        function gameLoop() {
+            G.day++;
+            // Revenus
+            let income = 0;
+            G.lines.forEach(l => income += l.trains.length * 2 * G.ticketPrice);
+            G.money += income;
+            updateUI();
+            if(document.getElementById('modal-finance').style.display === 'flex') updateFinanceUI();
+        }
+
+        function takeLoan() {
+            G.money += 500; G.debt += 500;
+            updateFinanceUI(); updateUI();
+        }
+        function updateTicket(v) { G.ticketPrice = v; document.getElementById('ticket-val').innerText = v+" $"; }
+        
+        function updateUI() {
+            document.getElementById('ui-money').innerText = Math.floor(G.money) + " M$";
+            document.getElementById('ui-day').innerText = "J-"+G.day;
+        }
+        function updateFinanceUI() {
+            document.getElementById('fin-money').innerText = Math.floor(G.money) + " M$";
+            document.getElementById('fin-debt').innerText = Math.floor(G.debt) + " M$";
+        }
+        function repairAll() {
+            if(G.money >= 100) { G.money -= 100; alert("Tout est réparé !"); updateUI(); }
+        }
+
+    </script>
+</body>
+</html>
